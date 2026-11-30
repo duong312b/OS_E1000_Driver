@@ -1,6 +1,7 @@
 # Tai keo dai: echo stop-and-wait lien tuc trong SUSTAIN_SECS giay (mac dinh 10). PASS neu ti le mat <= MAX_LOSS_PCT va khong co khoang lang > MAX_GAP giay
 # (khoang lang dai = xv6 treo / RX ngung).
-# Yeu cau trong xv6 dang chay: udp_echo 2000.
+# OPTIONAL - khong chay trong make test / tests/run_all.sh (ten khong phai live_*.py).
+# Chay tay khi can: make -C tests/host stress   (xv6 dang chay o che do slirp, trong xv6 go: udp_echo 2000 0 -q &)
 import os, socket, sys, time
 
 port = int(os.environ.get("FWDPORT", "26000"))

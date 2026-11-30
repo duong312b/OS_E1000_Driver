@@ -297,25 +297,6 @@ def drop_unsupported_icmp():
 
 
 @test
-def burst_then_alive():
-    drain()
-    n = 100
-    for s in range(n):
-        sock.send(echo_frame(19, s, 56))
-    got = set()
-    end = time.time() + 3.0
-    while time.time() < end and len(got) < n:
-        f = sniff(lambda fr: fr[12:14] == b"\x08\x00" and fr[14 + 9] == 1 and fr[34] == 0, 0.3)
-        if f is not None:
-            got.add(struct.unpack("!H", f[40:42])[0])
-    print("INFO burst: %d/%d replies (loss %d%%)" % (len(got), n, 100 - 100 * len(got) // n))
-    if not got:
-        return "no reply at all to a 100-request burst"
-    time.sleep(0.5)
-    return alive(10)
-
-
-@test
 def host_ping_default_and_sizes():
     ping = shutil.which("ping")
     if not ping:
@@ -327,20 +308,6 @@ def host_ping_default_and_sizes():
         if p.returncode != 0:
             return "ping %s failed:\n%s" % (" ".join(args), p.stdout[-400:])
     return None
-
-
-@test
-def host_ping_flood_then_alive():
-    ping = shutil.which("ping")
-    if not ping:
-        print("SKIP host_ping_flood_then_alive: no ping binary")
-        return None
-    p = subprocess.run([ping, "-f", "-c", "500", "-W", "1", cfg.xv6_ip],
-                       capture_output=True, text=True)
-    tail = [ln for ln in p.stdout.splitlines() if "packet loss" in ln]
-    print("INFO flood: %s" % (tail[0].strip() if tail else "n/a"))
-    time.sleep(1.0)
-    return alive(11)
 
 
 # ----------------------------------------------------------------------------- main

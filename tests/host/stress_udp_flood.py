@@ -1,7 +1,8 @@
 # Test chiu tai RX: ban dồn datagram vao xv6 nhanh hon nhieu so voi RX ring (8 descriptor)
 # va hang doi socket (16). Cho phep mat goi (drop co dem), nhung xv6 khong duoc treo/panic
 # va phai echo binh thuong lai ngay sau flood.
-# Yeu cau trong xv6 dang chay: udp_echo 2000 (tests/run_all.sh tu go).
+# OPTIONAL - khong chay trong make test / tests/run_all.sh (ten khong phai live_*.py).
+# Chay tay khi can: make -C tests/host stress   (xv6 dang chay o che do slirp, trong xv6 go: udp_echo 2000 0 -q &)
 import os, socket, sys, time
 
 port = int(os.environ.get("FWDPORT", "26000"))

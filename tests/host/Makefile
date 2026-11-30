@@ -54,6 +54,14 @@ PCAP ?= ../../packets.pcap
 pcap-check:
 	python3 pcap_icmp_check.py $(PCAP)
 
+# OPTIONAL stress tests (flood + tai keo dai), KHONG nam trong `make test` / run_all.sh.
+# Can xv6 dang chay (make qemu, slirp) va trong xv6: udp_echo 2000 0 -q &
+#   make -C tests/host stress [FWDPORT=26000] [FLOOD_N=2000] [SUSTAIN_SECS=10]
+FWDPORT ?= 26000
+stress:
+	FWDPORT=$(FWDPORT) python3 stress_udp_flood.py
+	FWDPORT=$(FWDPORT) python3 stress_udp_sustained.py
+
 clean:
 	rm -f $(TESTS) week4_ip_asan week3_arp_asan week3_arp_ownership_asan
-.PHONY: test clean week4_ip_asan week3_arp_asan tap-icmp tap-arp tap-arp-retry tap-check pcap-check
+.PHONY: test clean week4_ip_asan week3_arp_asan tap-icmp tap-arp tap-arp-retry tap-check pcap-check stress

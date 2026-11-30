@@ -48,7 +48,7 @@ run_xv6_tests() {   # $1 = cpus, $2 = lần thứ mấy
       done
       sleep 0.5; echo 'udp_echo 2000 0 -q &'
       # nettests chi bat dau khi test live phia host da xong: cac test bo nho cua nettests
-      # vat can bo nho (countfree), chay song song voi flood tu host se lam ca hai sai.
+      # vat can bo nho (countfree), chay song song voi luu luong tu host se lam ca hai sai.
       t=0; until [ -e '$flag' ]; do sleep 0.2; t=\$((t+1)); [ \$t -gt $((LIVE_TIMEOUT*5)) ] && break; done
       sleep 0.5; echo nettests; sleep $TEST_TIMEOUT
     ) | make qemu CPUS=$cpus FWDPORT=$FWDPORT

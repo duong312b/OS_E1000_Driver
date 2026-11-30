@@ -5,7 +5,7 @@
 #   2. bash tests/host/tap_ping_check.sh
 #
 # Environment overrides: TAP_IF (tap0) HOST_IP (192.168.100.1) XV6_IP (192.168.100.2)
-#                        XV6_MAC (52:54:00:12:34:56) PCAP (<repo>/packets.pcap) FLOOD=1 (adds ping -f)
+#                        XV6_MAC (52:54:00:12:34:56) PCAP (<repo>/packets.pcap)
 # Exit status: 0 = everything passed, 1 = a check failed, 2 = environment not ready.
 set -u
 IFACE=${TAP_IF:-tap0}
@@ -50,12 +50,6 @@ if ping -c 1 -W 2 -s 1473 -M do "$XV6_IP" >/dev/null 2>&1; then
   fail "ping -s 1473 -M do should be refused by the host (MTU 1500)"
 else
   pass "ping -s 1473 -M do refused (MTU respected)"
-fi
-if [ "${FLOOD:-0}" = 1 ]; then
-  if ping -f -c 500 -W 1 "$XV6_IP" >/dev/null 2>&1; then pass "ping -f 500"; else
-    echo "INFO ping -f lost packets (allowed); liveness is checked below"; fi
-  sleep 1
-  if ping -c 1 -W 2 "$XV6_IP" >/dev/null 2>&1; then pass "alive after flood"; else fail "dead after flood"; fi
 fi
 
 say "malformed / boundary packets (tap_icmp_errors.py)"

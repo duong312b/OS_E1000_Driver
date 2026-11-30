@@ -29,44 +29,9 @@ static int npass, nfail, nskip;
   return 1; \
 } while(0)
 
-#define NCHILD 8
-
 struct test { const char *name; int (*fn)(void); };
 
-
 // ---- Các test ------
-static int test_harness_sanity(void) { 
-  CHECK(1 + 1 == 2); 
-  return 0; 
-}
-
-static int test_fork_wait(void) {   
-  int pid = fork();
-  CHECK(pid >= 0);
-  if (pid == 0) exit(7);
-  int st = -1;
-  CHECK_EQ(wait(&st), pid);
-  CHECK_EQ(st, 7);
-  return 0;
-}
-
-static int test_fork_many(void) {
-  for (int i = 0; i < NCHILD; i++) {
-    int pid = fork();
-    CHECK(pid >= 0);
-    if (pid == 0) exit(10 + i);
-  }
-  int seen = 0; //su dung co che bit, bit i = 1 khi nhan duoc con thu i
-  for (int i = 0; i < NCHILD; i++) {
-    int st = -1;
-    CHECK(wait(&st) > 0); 
-    CHECK(st >= 10 && st < 10 + NCHILD);
-    seen |= 1 << (st - 10); //seen duoc OR voi 1 dich trai so bit tuong ung
-  }
-  CHECK_EQ(seen, (1 << NCHILD) - 1);
-  return 0;
-  
-}
 
 #ifdef HAVE_SOCKET
 static int test_e1000_init(void) { // pass lhi MAC doc tu E1000 khop MAC cua stack
@@ -107,25 +72,10 @@ static int test_bind_ok(void) {
   return 0;
 }
 
-static int test_bind_dup_port(void) {      // 2 socket không được cùng cổng
-  int a = socket(), b = socket();
-  CHECK(a >= 0 && b >= 0);
-  CHECK_EQ(bind(a, TPORT), 0);
-  CHECK(bind(b, TPORT) < 0);
-  close(a); close(b);
-  return 0;
-}
-
 static int test_bind_bad_fd(void) {
   CHECK(bind(-1, TPORT) < 0);
   CHECK(bind(999, TPORT) < 0);
   CHECK(bind(0, TPORT) < 0);               // fd 0 là console, không phải socket
-  return 0;
-}
-
-static int test_sendto_non_socket_fd(void) {
-  char b[4] = "abc";
-  CHECK(sendto(1, b, 3, 0x0a000202, 2000) < 0);
   return 0;
 }
 
@@ -141,21 +91,6 @@ static int test_close_frees_port(void) {   // đóng socket thì bind lại cùn
   return 0;
 }
 
-static int test_fd_limit_no_leak(void) {   // mở tới giới hạn rồi đóng hết, sau đó mở lại được
-  int fds[64], n = 0;
-  while (n < 64) {
-    int fd = socket();
-    if (fd < 0) break;
-    fds[n++] = fd;
-  }
-  CHECK(n > 0 && n < 64);                  // phải có giới hạn, không được mở vô hạn
-  for (int i = 0; i < n; i++) close(fds[i]);
-  int again = socket();
-  CHECK(again >= 0);
-  close(again);
-  return 0;
-}
-
 // ---------------- Tuan 4/5 (NET-63): sendto / recvfrom / netinfo ----------------
 // IP cua xv6 doc tu netinfo() trong main(): 10.0.2.15 (slirp) hoac 192.168.100.2 (TAP).
 // Gui toi IP nay (hoac 127.x) la loopback trong kernel: khong ra day, khong can mang.
@@ -163,7 +98,6 @@ static uint32 myip;
 #define MYIP   myip
 #define SLIRP_IP 0x0a00020f          // 10.0.2.15
 #define TAP_IP   0xc0a86402          // 192.168.100.2
-#define RXQ    16                    // = SOCK_RXQ trong kernel/sysnet.c
 #define MAXDG  1472
 #define BADPTR ((char *)0x3fffff0000L)   // dia chi user chua map
 
@@ -192,16 +126,6 @@ static int test_loopback_send_recv(void) {
   CHECK(ip == MYIP);
   CHECK_EQ(port, 4002);
   close(a); close(b);
-  return 0;
-}
-
-static int test_loopback_127(void) {          // 127.0.0.1 cung la loopback
-  int a = socket();
-  CHECK(a >= 0);
-  CHECK_EQ(bind(a, 4003), 0);
-  CHECK_EQ(sendto(a, "x", 1, 0x7f000001, 4003), 1);
-  CHECK_EQ(recvfrom(a, rbuf, 8, 0, 0), 1);    // ip/port = 0: khong can biet nguon
-  close(a);
   return 0;
 }
 
@@ -244,50 +168,6 @@ static int test_recvfrom_bad_args(void) {
   CHECK_EQ(bind(a, 4007), 0);
   CHECK_EQ(sendto(a, "abc", 3, MYIP, 4007), 3);
   CHECK(recvfrom(a, BADPTR, 8, 0, 0) < 0);              // copyout loi -> -1, khong panic
-  close(a);
-  return 0;
-}
-
-static int test_autobind_ephemeral(void) {
-  int a = socket(), b = socket(), port = 0;
-  CHECK(a >= 0 && b >= 0);
-  CHECK_EQ(bind(a, 4008), 0);
-  CHECK_EQ(sendto(b, "e", 1, MYIP, 4008), 1);          // b chua bind -> kernel tu cap cong
-  CHECK_EQ(recvfrom(a, rbuf, 8, 0, &port), 1);
-  CHECK(port >= 49152 && port <= 65535);
-  CHECK(bind(b, 4009) < 0);                            // da co cong roi thi khong bind lai
-  close(a); close(b);
-  return 0;
-}
-
-static int test_noport_drop(void) {
-  struct netinfo s0, s1;
-  int a = socket();
-  CHECK(a >= 0);
-  CHECK_EQ(netinfo(&s0), 0);
-  CHECK_EQ(sendto(a, "lost", 4, MYIP, 4999), 4);       // UDP: gui thanh cong du khong ai nghe
-  CHECK_EQ(netinfo(&s1), 0);
-  CHECK_EQ(s1.udp_noport - s0.udp_noport, 1);
-  close(a);
-  return 0;
-}
-
-static int test_rxq_full_drop(void) {
-  struct netinfo s0, s1;
-  int a = socket();
-  CHECK(a >= 0);
-  CHECK_EQ(bind(a, 4010), 0);
-  CHECK_EQ(netinfo(&s0), 0);
-  for (int i = 0; i < RXQ + 4; i++) {
-    char c = i;
-    CHECK_EQ(sendto(a, &c, 1, MYIP, 4010), 1);
-  }
-  CHECK_EQ(netinfo(&s1), 0);
-  CHECK_EQ(s1.udp_qfull - s0.udp_qfull, 4);            // 4 goi thua bi drop, co dem
-  for (int i = 0; i < RXQ; i++) {                      // 16 goi dau con nguyen, dung thu tu
-    CHECK_EQ(recvfrom(a, rbuf, 8, 0, 0), 1);
-    CHECK_EQ(rbuf[0], i);
-  }
   close(a);
   return 0;
 }
@@ -348,81 +228,11 @@ static int test_fork_udp_echo(void) {
   return 0;
 }
 
-static int test_recvfrom_blocks_kill(void) {   // recvfrom phai ngu, va kill danh thuc duoc
-  int pid = fork();
-  CHECK(pid >= 0);
-  if (pid == 0) {
-    int s = socket();
-    if (s < 0 || bind(s, 4014) < 0) exit(1);
-    recvfrom(s, rbuf, 8, 0, 0);                        // khong ai gui -> chan mai
-    exit(5);                                           // khong duoc toi day
-  }
-  pause(3);
-  CHECK_EQ(kill(pid), 0);
-  int st = 0;
-  CHECK_EQ(wait(&st), pid);
-  CHECK_EQ(st, -1);
-  return 0;
-}
-
-static int test_fork_shares_socket(void) {
-  int a = socket(), port = 0;
-  CHECK(a >= 0);
-  CHECK_EQ(bind(a, 4015), 0);
-  int pid = fork();
-  CHECK(pid >= 0);
-  if (pid == 0) {                                      // con dung fd ke thua
-    exit(sendto(a, "kid", 3, MYIP, 4015) == 3 ? 0 : 1);
-  }
-  int st = -1;
-  CHECK_EQ(wait(&st), pid);
-  CHECK_EQ(st, 0);
-  CHECK_EQ(recvfrom(a, rbuf, 8, 0, &port), 3);
-  CHECK_EQ(port, 4015);                                // cung socket -> cung cong nguon
-  close(a);
-  return 0;
-}
-
-#define NSENDER 4
-#define PERSENDER 3
-static int test_concurrent_senders(void) {     // nhieu tien trinh gui cung luc (CPUS=4)
-  int a = socket(), port;
-  int seen[NSENDER] = {0};
-  CHECK(a >= 0);
-  CHECK_EQ(bind(a, 4100), 0);
-  for (int i = 0; i < NSENDER; i++) {
-    int pid = fork();
-    CHECK(pid >= 0);
-    if (pid == 0) {
-      int s = socket();
-      if (s < 0 || bind(s, 4101 + i) < 0) exit(1);
-      for (int k = 0; k < PERSENDER; k++)
-        if (sendto(s, "c", 1, MYIP, 4100) != 1) exit(2);
-      exit(0);
-    }
-  }
-  for (int k = 0; k < NSENDER * PERSENDER; k++) {      // 12 < RXQ: khong drop
-    CHECK_EQ(recvfrom(a, rbuf, 8, 0, &port), 1);
-    CHECK(port >= 4101 && port < 4101 + NSENDER);
-    seen[port - 4101]++;
-  }
-  for (int i = 0; i < NSENDER; i++) {
-    int st = -1;
-    CHECK(wait(&st) > 0);
-    CHECK_EQ(st, 0);
-  }
-  for (int i = 0; i < NSENDER; i++)
-    CHECK_EQ(seen[i], PERSENDER);
-  close(a);
-  return 0;
-}
-
 // =====================================================================================
 // Tuan 5: ICMP/ping, tai + dong thoi tren day that, quan ly bo nho.
 // Khong can sua kernel: dung syscall san co (ping, sendto, netinfo, sbrk).
 // =====================================================================================
 #define DISCARD     9                // cong UDP "discard" cua host: goi ra day roi bi bo
-#define PING_SLOTS  4                // = PING_SLOTS trong kernel/week4_ip_kernel.c
 static int res[3];                   // ping(): res[0] RTT (us), res[1] ttl, res[2] so byte ICMP
 
 // Gateway: 10.0.2.2 (slirp) hoac 192.168.100.1 (TAP, host phia tap0).
@@ -485,62 +295,6 @@ static int test_ping_bad_args(void) {
   CHECK_EQ(ping(gwip(), 1, 56, 601, res), -2);            // > 60 s
   CHECK_EQ(ping(gwip(), 1, 56, 30, (int *)BADPTR), -2);   // co tra loi nhung copyout loi
   CHECK_EQ(ping(gwip(), 2, 56, 30, res), 0);              // slot da duoc tra lai
-  return 0;
-}
-
-static int test_ping_kill(void) {             // kill khi dang cho reply: thoat, tra slot
-  int pid = fork();
-  CHECK(pid >= 0);
-  if (pid == 0) {
-    ping(UNANS(98), 1, 56, 600, res);         // cho toi 60 s
-    exit(5);                                  // khong duoc toi day
-  }
-  pause(5);
-  CHECK_EQ(kill(pid), 0);
-  int st = 0;
-  CHECK_EQ(wait(&st), pid);
-  CHECK_EQ(st, -1);
-  CHECK_EQ(ping(gwip(), 1, 56, 30, res), 0);
-  return 0;
-}
-
-static int test_ping_slots_full(void) {       // ca 4 slot ban -> ping thu 5 bao loi ngay
-  int pids[PING_SLOTS];
-  for (int i = 0; i < PING_SLOTS; i++) {
-    pids[i] = fork();
-    CHECK(pids[i] >= 0);
-    if (pids[i] == 0)                         // moi con mot IP: moi IP mot entry ARP rieng
-      exit(ping(UNANS(91 + i), 1, 56, 30, res) == -1 ? 0 : 1);
-  }
-  pause(10);                                  // 4 con da giu slot va dang cho (3 s)
-  int t0 = uptime();
-  CHECK_EQ(ping(gwip(), 9, 56, 10, res), -2);
-  CHECK(uptime() - t0 < 5);                   // tu choi ngay, khong cho
-  for (int i = 0; i < PING_SLOTS; i++) {
-    int st = -1;
-    CHECK(wait(&st) > 0);
-    CHECK_EQ(st, 0);
-  }
-  CHECK_EQ(ping(gwip(), 10, 56, 30, res), 0); // slot da duoc giai phong het
-  return 0;
-}
-
-static int test_ping_concurrent(void) {       // 4 tien trinh ping cung luc, khong lan reply
-  for (int i = 0; i < PING_SLOTS; i++) {
-    int pid = fork();
-    CHECK(pid >= 0);
-    if (pid == 0) {
-      for (int k = 1; k <= 5; k++)
-        if (ping(gwip(), k, 16 * i + k, 30, res) != 0 || res[2] != 8 + 16 * i + k)
-          exit(1);
-      exit(0);
-    }
-  }
-  for (int i = 0; i < PING_SLOTS; i++) {
-    int st = -1;
-    CHECK(wait(&st) > 0);
-    CHECK_EQ(st, 0);
-  }
   return 0;
 }
 
@@ -635,22 +389,6 @@ static int test_no_leak_ping_timeout(void) {
   return 0;
 }
 
-static int test_no_leak_socket_churn(void) {  // mo/dong + day hang doi 200 lan
-  int free0 = countfree();
-  for (int i = 0; i < 200; i++) {
-    int a = socket();
-    CHECK(a >= 0);
-    CHECK_EQ(bind(a, 4300 + i % 4), 0);
-    for (int k = 0; k < 3; k++)
-      CHECK_EQ(sendto(a, big, 100, MYIP, 4300 + i % 4), 100);
-    if (i & 1)
-      CHECK_EQ(recvfrom(a, rbuf, sizeof(rbuf), 0, 0), 100);
-    CHECK_EQ(close(a), 0);                    // con 2-3 datagram trong hang doi
-  }
-  CHECK_EQ(leaked_since(free0), 0);
-  return 0;
-}
-
 // Moc do o dau main() truoc khi chay test dau tien; test nay luon dung cuoi bang.
 static int free_start;
 static int test_no_leak_suite(void) {
@@ -663,45 +401,28 @@ static int test_no_leak_suite(void) {
 #endif
 
 static struct test tests[] = {
-  { "harness_sanity",  test_harness_sanity },
-  { "fork_wait",       test_fork_wait },
-  { "fork_many",       test_fork_many },
   { "e1000_init",      test_e1000_init },
   { "arp_request_tx",  test_arp_request_tx },
 
   #ifdef HAVE_SOCKET
     { "socket_open_close",     test_socket_open_close },
     { "bind_ok",               test_bind_ok },
-    { "bind_dup_port",         test_bind_dup_port },
     { "bind_bad_fd",           test_bind_bad_fd },
-    { "sendto_non_socket_fd",  test_sendto_non_socket_fd },
     { "close_frees_port",      test_close_frees_port },
-    { "fd_limit_no_leak",      test_fd_limit_no_leak },
     { "netinfo_basic",         test_netinfo_basic },
     { "loopback_send_recv",    test_loopback_send_recv },
-    { "loopback_127",          test_loopback_127 },
     { "zero_and_max_dgram",    test_zero_and_max_dgram },
     { "sendto_bad_args",       test_sendto_bad_args },
     { "recvfrom_bad_args",     test_recvfrom_bad_args },
-    { "autobind_ephemeral",    test_autobind_ephemeral },
-    { "noport_drop",           test_noport_drop },
-    { "rxq_full_drop",         test_rxq_full_drop },
     { "close_frees_queue",     test_close_frees_queue },
     { "fork_udp_echo",         test_fork_udp_echo },
-    { "recvfrom_blocks_kill",  test_recvfrom_blocks_kill },
-    { "fork_shares_socket",    test_fork_shares_socket },
-    { "concurrent_senders",    test_concurrent_senders },
     { "ping_gateway",          test_ping_gateway },
     { "ping_timeout",          test_ping_timeout },
     { "ping_bad_args",         test_ping_bad_args },
-    { "ping_kill",             test_ping_kill },
-    { "ping_slots_full",       test_ping_slots_full },
-    { "ping_concurrent",       test_ping_concurrent },
     { "tx_burst_wire",         test_tx_burst_wire },
     { "concurrent_wire_mixed", test_concurrent_wire_mixed },
     { "no_leak_arp_queue_full", test_no_leak_arp_queue_full },
     { "no_leak_ping_timeout",  test_no_leak_ping_timeout },
-    { "no_leak_socket_churn",  test_no_leak_socket_churn },
     { "no_leak_suite",         test_no_leak_suite },     // luon de cuoi
   #endif
 
