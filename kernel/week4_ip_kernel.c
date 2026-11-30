@@ -9,24 +9,22 @@
 #include "week4_ip.h"
 
 extern uint ticks;
-#ifdef NET_POLL_RX
-extern void e1000_recv(void);
-#endif
 
 // ---------------------------------------------------------------------------
 // Locking / ownership invariants (week 4)
-//  icmp_lock protects slots[] ONLY. It is a leaf lock: never held while calling kalloc,
-//    kfree, week3_arp_send, week2_net_tx or printk.
-//  RX (interrupt context): week4_ip_rx borrows `buf` (valid until it returns). Anything
+//  * icmp_lock protects slots[] ONLY. Never held while calling kalloc, kfree, week3_arp_send,
+//    week2_net_tx or printk. The only lock taken under it is p->lock (via wakeup, killed,
+//    sleep_prepare); order: icmp_lock -> p->lock, never the reverse. See docs/LOCKING.md.
+//  * RX (interrupt context): week4_ip_rx borrows `buf` (valid until it returns). Anything
 //    kept is copied. The echo reply is built in a fresh kalloc page and handed to
 //    week2_net_tx, which frees it.
-//  X: week4_ip_send(frame) == 0  -> the stack owns the frame (ARP cache or NIC path frees it).
+//  * TX: week4_ip_send(frame) == 0  -> the stack owns the frame (ARP cache or NIC path frees it).
 //                         <  0  -> the caller still owns it and must kfree it.
 //    This relies on week3_arp_send() having the same contract: it must return < 0 ONLY when it
 //    did not consume the frame. week2_net_tx() always frees, so week3_arp_send() must not
 //    forward its failure on the "cache hit" path (see patches/week3_arp_send_ownership.diff),
 //    otherwise sys_ping's kfree() below would be a double free after an E1000 TX failure.
-//  Timers: week4_ip_tick() is called from clockintr() on EVERY hart (not only hart 0); it
+//  * Timers: week4_ip_tick() is called from clockintr() on EVERY hart (not only hart 0); it
 //    only touches slots[] under icmp_lock, so concurrent calls are safe.
 // ---------------------------------------------------------------------------
 
@@ -171,7 +169,7 @@ week4_ip_rx(const uint8 *buf, int len)
   if (ip.proto == IPPROTO_ICMP)
     icmp_input(buf, &ip, now);
   else if (ip.proto == IPPROTO_UDP && week4_udp_hook)
-    week4_udp_hook(buf, &ip);      
+    week4_udp_hook(buf, &ip);      // role C: UDP demux (borrowed buf, must not sleep)
   else
     STAT(ip_unsup_proto);
 }
@@ -226,9 +224,6 @@ week4_ip_tick(void)
     }
   }
   release(&icmp_lock);
-#ifdef NET_POLL_RX
-  e1000_recv();   // temporary: only if the E1000 RX interrupt is not wired up yet
-#endif
 }
 
 // ---------------------------- ping syscall --------------------------------
@@ -286,7 +281,7 @@ sys_ping(void)
 
   // t0 is taken before ARP resolution, so the first probe to a new next hop includes the ARP
   // round trip (ARP miss); later probes do not (ARP hit). Keep it: the difference is what the
-
+  // week-6 "ARP miss vs hit" benchmark measures.
   s->t0 = week4_now();             // only this thread reads t0, and only after done is set
   if (week4_ip_send(buf, (uint32)dst, IPPROTO_ICMP, n) < 0) {
     acquire(&icmp_lock);

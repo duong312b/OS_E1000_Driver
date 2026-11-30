@@ -102,7 +102,8 @@ week3_arp_send(uint32 ip, uint8 *frame, int len)
   return r < 0 ? -1 : 0;
 }
 
-// Called from clockintr on hart 0 once per tick (interrupt context): must not sleep.
+// Called from clockintr on EVERY hart (interrupt context): must not sleep. Safe because the
+// cache is only touched under week3_arp_lock and retries are paced by last_req.
 void
 week3_arp_tick(void)
 {
@@ -117,10 +118,35 @@ week3_arp_tick(void)
 
   for (i = 0; i < out.ndrop; i++)
     kfree(out.drop_buf[i]);
+  if (out.ndrop > 0) {
+    printk("week3: ARP gave up, %d queued frame(s) dropped\n", out.ndrop);
+    week3_arp_dump_stats();      // counters: hit/miss, evictions, retries (no lock held here)
+  }
   for (i = 0; i < out.nreq; i++)
     week2_arp_send_request(out.req_ip[i]);
 }
 
+
+void
+week3_arp_dump_stats(void)
+{
+  struct week3_arp_stats st;
+  int valid, incomplete, i;
+
+  valid = incomplete = 0;
+  acquire(&week3_arp_lock);
+  st = week3_arpc.st;
+  for (i = 0; i < WEEK3_ARP_ENTRIES; i++) {
+    if (week3_arpc.e[i].state == WEEK3_ARP_VALID)
+      valid++;
+    else if (week3_arpc.e[i].state == WEEK3_ARP_INCOMPLETE)
+      incomplete++;
+  }
+  release(&week3_arp_lock);
+  printk("week3: arp valid=%d incomplete=%d hit=%d wait=%d miss=%d\n", valid, incomplete, st.hit, st.wait, st.miss);
+  printk("week3: arp evict_valid=%d evict_incomplete=%d qfull=%d retries=%d giveup=%d\n",
+         st.evict_valid, st.evict_incomplete, st.qfull, st.retries, st.giveup);
+}
 
 void
 week3_arp_selftest(void)
@@ -146,7 +172,7 @@ week3_arp_selftest(void)
   for (i = 0; i < ETHADDR_LEN; i++)
     f[ETHADDR_LEN + i] = week2_my_mac[i];
 
-  // EtherType = IPv4.
+  // EtherType 0x88b5 (IEEE local experimental): a harmless marker frame, not IPv4.
   f[12] = 0x88;
   f[13] = 0xb5;
 
@@ -156,7 +182,8 @@ week3_arp_selftest(void)
   f[16] = 0xbe;
   f[17] = 0xef;
 
-  printk("week3: resolve gateway 10.0.2.2\n");
+  printk("week3: resolve gateway %d.%d.%d.%d\n", (gateway_ip >> 24) & 0xff,
+         (gateway_ip >> 16) & 0xff, (gateway_ip >> 8) & 0xff, gateway_ip & 0xff);
 
   // Cache ban dau chua co MAC gateway:
   // week3_arp_send se enqueue frame va phat ARP request.

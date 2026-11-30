@@ -1,6 +1,6 @@
 CC ?= gcc
 CFLAGS = -Wall -Wextra -Werror -O1 -I../../kernel -I.
-TESTS = test_net_headers week3_arp_test week4_ip_test week4_udp_test
+TESTS = test_net_headers week3_arp_test week3_arp_ownership_test week4_ip_test week4_udp_test
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t =="; ./$$t || exit 1; done
@@ -14,6 +14,9 @@ test_net_headers: test_net_headers.c ../../kernel/net.c ../../kernel/net.h vecto
 week3_arp_test: week3_arp_test.c ../../kernel/net.c ../../kernel/week3_arp.c ../../kernel/net.h vectors.h
 	$(CC) $(CFLAGS) -o $@ week3_arp_test.c ../../kernel/net.c ../../kernel/week3_arp.c
 
+week3_arp_ownership_test: week3_arp_ownership_test.c ../../kernel/net.c ../../kernel/week3_arp.c ../../kernel/net.h
+	$(CC) $(CFLAGS) -o $@ week3_arp_ownership_test.c ../../kernel/net.c ../../kernel/week3_arp.c
+
 week4_ip_test: week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c ../../kernel/net.h ../../kernel/week4_ip.h vectors.h
 	$(CC) $(CFLAGS) -o $@ week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c
 
@@ -25,6 +28,18 @@ week4_udp_test: week4_udp_test.c ../../kernel/net.c ../../kernel/udp.c ../../ker
 week4_ip_asan: week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c ../../kernel/net.h ../../kernel/week4_ip.h
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c
 	./$@
+
+# Week 6: ARP cache tests under AddressSanitizer + UBSan (leak / double free / out-of-bounds)
+week3_arp_asan: week3_arp_test.c week3_arp_ownership_test.c ../../kernel/net.c ../../kernel/week3_arp.c ../../kernel/net.h vectors.h
+	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ week3_arp_test.c ../../kernel/net.c ../../kernel/week3_arp.c
+	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o week3_arp_ownership_asan week3_arp_ownership_test.c ../../kernel/net.c ../../kernel/week3_arp.c
+	./$@ | tail -1 && ./week3_arp_ownership_asan
+
+# Live ARP tests on tap0 (root, xv6 running with NET=tap). tap-arp-retry: then type in xv6: ping 192.168.100.77 1 56 40
+tap-arp:
+	sudo python3 tap_arp_check.py $(LIVE_ARGS)
+tap-arp-retry:
+	sudo python3 tap_arp_check.py --retry $(LIVE_ARGS)
 
 # Live ICMP/IPv4 tests against xv6 on tap0 (needs root, xv6 already running with NET=tap).
 tap-icmp:
@@ -40,5 +55,5 @@ pcap-check:
 	python3 pcap_icmp_check.py $(PCAP)
 
 clean:
-	rm -f $(TESTS) week4_ip_asan
-.PHONY: test clean week4_ip_asan tap-icmp tap-check pcap-check
+	rm -f $(TESTS) week4_ip_asan week3_arp_asan week3_arp_ownership_asan
+.PHONY: test clean week4_ip_asan week3_arp_asan tap-icmp tap-arp tap-arp-retry tap-check pcap-check

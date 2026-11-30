@@ -65,6 +65,13 @@ else
   fail "tap_icmp_errors"
 fi
 
+say "ARP behaviour and cache pressure (tap_arp_check.py)"
+if sudo python3 "$HERE/tap_arp_check.py" --iface "$IFACE" --host-ip "$HOST_IP" --xv6-ip "$XV6_IP"; then
+  pass "tap_arp_check"
+else
+  fail "tap_arp_check"
+fi
+
 say "capture audit ($PCAP)"
 if [ -r "$PCAP" ]; then
   if python3 "$HERE/pcap_icmp_check.py" "$PCAP" --xv6-mac "$XV6_MAC" --xv6-ip "$XV6_IP"; then

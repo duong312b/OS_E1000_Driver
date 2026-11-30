@@ -129,6 +129,9 @@ int week2_arp_send_request(uint32 dstip);
 #define WEEK3_ARP_TTL        600
 #define WEEK3_ARP_RETRY      10
 #define WEEK3_ARP_MAX_TRIES  3
+// At most this many INCOMPLETE entries at once: a burst of sends to unresolvable addresses must
+// not be able to flush the VALID entries (gateway!) out of the 16-entry cache.
+#define WEEK3_ARP_MAX_INCOMPLETE 8
 
 #define WEEK3_ARP_FREE        0
 #define WEEK3_ARP_INCOMPLETE  1
@@ -146,13 +149,24 @@ struct week3_arp_entry {
   uint32 ip;
   uint32 stamp;
   uint32 last_req;
+  uint32 last_use;     // tick of the last lookup HIT / learn: eviction is LRU on this
   uint8 *q[WEEK3_ARP_QUEUE];
   int    qlen[WEEK3_ARP_QUEUE];
+};
+
+struct week3_arp_stats {
+  uint32 hit, wait, miss;   // week3_arp_lookup results (README: "arp hit-miss" counters)
+  uint32 evict_valid;       // VALID entry (least recently used) removed to make room
+  uint32 evict_incomplete;  // INCOMPLETE entry removed (its queued frames are dropped)
+  uint32 qfull;             // frame refused because the pending queue of an entry was full
+  uint32 retries;           // ARP requests re-sent by the timer
+  uint32 giveup;            // resolutions abandoned after WEEK3_ARP_MAX_TRIES
 };
 
 // Not thread-safe: the kernel layer serializes access with week3_arp_lock.
 struct week3_arp_cache {
   struct week3_arp_entry e[WEEK3_ARP_ENTRIES];
+  struct week3_arp_stats st;
 };
 
 struct week3_arp_pkts {
@@ -196,6 +210,7 @@ void week3_arp_rx(const uint8 *buf, int len);
 int  week3_arp_send(uint32 ip, uint8 *frame, int len);
 void week3_arp_tick(void);
 void week3_arp_selftest(void);
+void week3_arp_dump_stats(void);
 
 // ---- Tuan 4: UDP (udp.c = ham thuan, sysnet.c = socket + syscall) ----
 #define UDP_FRAME_HDR   (ETH_HDR_LEN + IP_HDR_MIN_LEN + UDP_HDR_LEN)   // 42
@@ -219,8 +234,8 @@ struct udp_info {
 int udp_write(uint8 *udp, uint32 srcip, uint32 dstip, uint16 sport, uint16 dport, int plen);
 int udp_parse(const uint8 *frame, int len, uint32 myip, struct udp_info *out);
 
-// net_rx goi hook nay cho moi khung IPv4 (sysnet.c gan = udp_ip_rx).
-// Tuan sau B thay bang ip_rx() de tach ICMP/UDP.
+// net_rx goi hook nay cho moi khung IPv4. week4_ip_init() gan = week4_ip_rx (tach ICMP/UDP);
+// UDP duoc chuyen tiep qua week4_udp_hook (sockinit gan = udp_from_ip).
 extern void (*week4_ip_hook)(const uint8 *buf, int len);
 extern uint32 week4_tx_frames, week4_tx_err;
 void net_poll(void);

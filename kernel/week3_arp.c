@@ -29,6 +29,7 @@ entry_free(struct week3_arp_entry *e)
   e->ip = 0;
   e->stamp = 0;
   e->last_req = 0;
+  e->last_use = 0;
   for (i = 0; i < ETHADDR_LEN; i++)
     e->mac[i] = 0;
   for (i = 0; i < WEEK3_ARP_QUEUE; i++) {
@@ -59,6 +60,9 @@ week3_arp_cache_init(struct week3_arp_cache *c)
 
   for (i = 0; i < WEEK3_ARP_ENTRIES; i++)
     entry_free(&c->e[i]);
+  c->st.hit = c->st.wait = c->st.miss = 0;
+  c->st.evict_valid = c->st.evict_incomplete = c->st.qfull = 0;
+  c->st.retries = c->st.giveup = 0;
 }
 
 static struct week3_arp_entry *
@@ -85,33 +89,70 @@ find(struct week3_arp_cache *c, uint32 ip, uint32 now)
   return e;
 }
 
+static int
+count_state(struct week3_arp_cache *c, int state)
+{
+  int i, n;
+
+  n = 0;
+  for (i = 0; i < WEEK3_ARP_ENTRIES; i++)
+    if (c->e[i].state == state)
+      n++;
+  return n;
+}
+
+// Entry in `state` that is oldest by last use (by_use) or by creation stamp; 0 if none.
 static struct week3_arp_entry *
-alloc_entry(struct week3_arp_cache *c, uint32 now, struct week3_arp_pkts *drop)
+victim(struct week3_arp_cache *c, int state, int by_use, uint32 now)
 {
   struct week3_arp_entry *best;
-  int i, age, bestage, pass;
-  static const int order[2] = {WEEK3_ARP_VALID, WEEK3_ARP_INCOMPLETE};
-
-  for (i = 0; i < WEEK3_ARP_ENTRIES; i++)
-    if (c->e[i].state == WEEK3_ARP_FREE)
-      return &c->e[i];
+  int i, age, bestage;
 
   best = 0;
   bestage = 0;
-  for (pass = 0; pass < 2 && best == 0; pass++) {
-    for (i = 0; i < WEEK3_ARP_ENTRIES; i++) {
-      if (c->e[i].state != order[pass])
-        continue;
-      age = age_of(now, c->e[i].stamp);
-      if (best == 0 || age > bestage) {
-        best = &c->e[i];
-        bestage = age;
-      }
+  for (i = 0; i < WEEK3_ARP_ENTRIES; i++) {
+    if (c->e[i].state != state)
+      continue;
+    age = age_of(now, by_use ? c->e[i].last_use : c->e[i].stamp);
+    if (best == 0 || age > bestage) {
+      best = &c->e[i];
+      bestage = age;
     }
   }
-  entry_take_queue(best, drop);
-  entry_free(best);
   return best;
+}
+
+// Policy when the cache is full (16 entries):
+//  * INCOMPLETE entries are capped at WEEK3_ARP_MAX_INCOMPLETE. A new INCOMPLETE beyond the cap
+//    replaces the OLDEST INCOMPLETE, never a VALID one, so scanning dead addresses cannot flush
+//    the cache. Its queued frames go to `drop` (the caller frees them).
+//  * Otherwise a free slot is used; if none, the LEAST RECENTLY USED VALID entry is evicted
+//    (an entry that is looked up constantly, like the gateway, survives), and only if there is no
+//    VALID entry the oldest INCOMPLETE one.
+static struct week3_arp_entry *
+alloc_entry(struct week3_arp_cache *c, uint32 now, struct week3_arp_pkts *drop, int want_incomplete)
+{
+  struct week3_arp_entry *e;
+  int i;
+
+  if (want_incomplete && count_state(c, WEEK3_ARP_INCOMPLETE) >= WEEK3_ARP_MAX_INCOMPLETE) {
+    e = victim(c, WEEK3_ARP_INCOMPLETE, 0, now);
+    c->st.evict_incomplete++;
+  } else {
+    for (i = 0; i < WEEK3_ARP_ENTRIES; i++)
+      if (c->e[i].state == WEEK3_ARP_FREE)
+        return &c->e[i];
+    e = victim(c, WEEK3_ARP_VALID, 1, now);
+    if (e) {
+      c->st.evict_valid++;
+    } else {
+      e = victim(c, WEEK3_ARP_INCOMPLETE, 0, now);
+      c->st.evict_incomplete++;
+    }
+  }
+  entry_take_queue(e, drop);
+  entry_free(e);
+  return e;
 }
 
 int
@@ -121,13 +162,19 @@ week3_arp_lookup(struct week3_arp_cache *c, uint32 ip, uint32 now, uint8 *mac)
   int i;
 
   e = find(c, ip, now);
-  if (e == 0)
+  if (e == 0) {
+    c->st.miss++;
     return WEEK3_ARP_MISS;
-  if (e->state == WEEK3_ARP_INCOMPLETE)
+  }
+  if (e->state == WEEK3_ARP_INCOMPLETE) {
+    c->st.wait++;
     return WEEK3_ARP_WAIT;
+  }
   if (mac)
     for (i = 0; i < ETHADDR_LEN; i++)
       mac[i] = e->mac[i];
+  e->last_use = now;
+  c->st.hit++;
   return WEEK3_ARP_HIT;
 }
 
@@ -146,7 +193,7 @@ week3_arp_learn(struct week3_arp_cache *c, uint32 ip, const uint8 *mac, uint32 n
   fresh = 0;
   e = find(c, ip, now);
   if (e == 0) {
-    e = alloc_entry(c, now, drop);
+    e = alloc_entry(c, now, drop, 0);
     e->ip = ip;
     fresh = 1;
   }
@@ -154,6 +201,7 @@ week3_arp_learn(struct week3_arp_cache *c, uint32 ip, const uint8 *mac, uint32 n
     e->mac[i] = mac[i];
   e->state = WEEK3_ARP_VALID;
   e->stamp = now;
+  e->last_use = now;
   e->tries = 0;
 
   for (i = 0; i < e->nq; i++)
@@ -174,11 +222,12 @@ week3_arp_begin(struct week3_arp_cache *c, uint32 ip, uint32 now, struct week3_a
 
   if (find(c, ip, now))
     return 0;
-  e = alloc_entry(c, now, drop);
+  e = alloc_entry(c, now, drop, 1);
   e->state = WEEK3_ARP_INCOMPLETE;
   e->ip = ip;
   e->tries = 1;
   e->stamp = now;
+  e->last_use = now;
   e->last_req = now;
   return 1;
 }
@@ -193,8 +242,10 @@ week3_arp_enqueue(struct week3_arp_cache *c, uint32 ip, uint8 *buf, int len)
   e = find_raw(c, ip);
   if (e == 0 || e->state != WEEK3_ARP_INCOMPLETE)
     return -2;
-  if (e->nq >= WEEK3_ARP_QUEUE)
+  if (e->nq >= WEEK3_ARP_QUEUE) {
+    c->st.qfull++;
     return -1;
+  }
   e->q[e->nq] = buf;
   e->qlen[e->nq] = len;
   e->nq++;
@@ -219,9 +270,11 @@ week3_arp_timer(struct week3_arp_cache *c, uint32 now, struct week3_arp_timer_ou
         continue;
       if (e->tries < WEEK3_ARP_MAX_TRIES) {
         e->tries++;
+        c->st.retries++;
         e->last_req = now;
         out->req_ip[out->nreq++] = e->ip;
       } else {
+        c->st.giveup++;
         for (k = 0; k < e->nq; k++) {
           out->drop_buf[out->ndrop] = e->q[k];
           out->drop_len[out->ndrop] = e->qlen[k];
