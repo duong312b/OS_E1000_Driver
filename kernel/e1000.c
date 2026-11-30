@@ -400,23 +400,22 @@ e1000_test_rx(void)
                    (uint8)buf[2], (uint8)buf[3],
                    (uint8)buf[4], (uint8)buf[5]);
 
-            // Check EtherType.
             printk("E1000: EtherType = 0x%x%x\n",
                    (uint8)buf[12], (uint8)buf[13]);
 
             if ((uint8)buf[12] != 0x88 ||
                 (uint8)buf[13] != 0xb5) {
                 printk("E1000: EtherType check FAILED\n");
+                e1000_print_stats();
                 return;
             }
 
-            // Check payload length.
             if (len < 14 + sizeof(expected) - 1) {
                 printk("E1000: Payload too short\n");
+                e1000_print_stats();
                 return;
             }
 
-            // Compare received payload with expected data.
             for (i = 0; i < sizeof(expected) - 1; i++) {
                 if (buf[14 + i] != expected[i]) {
                     payload_ok = 0;
@@ -424,7 +423,6 @@ e1000_test_rx(void)
                 }
             }
 
-            // Print payload bytes in hexadecimal.
             printk("E1000: Payload = ");
 
             for (i = 14; i < len; i++) {
@@ -439,16 +437,19 @@ e1000_test_rx(void)
                 printk("E1000: Payload check FAILED at byte %d\n", i);
             }
 
+            e1000_print_stats();
             return;
         }
 
         if (len < 0) {
             printk("E1000: RX test failed\n");
+            e1000_print_stats();
             return;
         }
     }
 
     printk("E1000: RX timeout, no frame received\n");
+    e1000_print_stats();
 }
 
 void
