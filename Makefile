@@ -145,6 +145,11 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 # http://www.gnu.org/software/make/manual/html_node/Chained-Rules.html
 .PRECIOUS: %.o
 
+
+$U/_nslookup: $U/nslookup.o $U/dns.o $(ULIB) $U/user.ld
+	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $U/dns.o $(ULIB)
+	$(OBJDUMP) -S $@ > $U/nslookup.asm
+	
 UPROGS=\
 	$U/_cat\
 	$U/_echo\
@@ -171,6 +176,7 @@ UPROGS=\
 	$U/_nettests\
 	$U/_udp_echo\
 	$U/_ping\
+	$U/_nslookup
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
