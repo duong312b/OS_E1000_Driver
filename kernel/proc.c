@@ -609,6 +609,9 @@ kkill(int pid)
     acquire(&p->lock);
     if (p->pid == pid) {
       p->killed = 1;
+      // Clear chan like wakeup(): if the victim is between its killed() check
+      // and sleep(), sleep() then returns at once instead of losing the kill.
+      p->chan = 0;
       if (p->state == SLEEPING) {
         // Wake process from sleep().
         p->state = RUNNABLE;

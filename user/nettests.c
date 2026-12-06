@@ -400,6 +400,71 @@ static int test_no_leak_suite(void) {
 }
 #endif
 
+#ifdef HAVE_SOCKET
+// =====================================================================================
+// Tuan 7: nc -u. stdin/stdout cua nc la pipe, socket cua test dong vai peer.
+// =====================================================================================
+static char *ipstr(uint32 ip, char *b) {     // b >= 16 byte
+  char *p = b;
+  for (int i = 3; i >= 0; i--) {
+    int v = (ip >> (8 * i)) & 0xff, d = 100;
+    if (v == 0) *p++ = '0';
+    for (int lead = 1; d; d /= 10) {
+      if (v / d || !lead) { *p++ = '0' + v / d; lead = 0; }
+      v %= d;
+    }
+    if (i) *p++ = '.';
+  }
+  *p = 0;
+  return b;
+}
+
+static int test_nc_loopback(void) {
+  int in[2], out[2], s, pid, port = 0, n, got = 0, st = -1;
+  char ip[16];
+  char *argv[] = { "nc", "-u", ipstr(MYIP, ip), "4500", 0 };
+
+  s = socket();
+  CHECK(s >= 0);
+  CHECK_EQ(bind(s, 4500), 0);                // bind truoc khi nc gui
+  CHECK_EQ(pipe(in), 0);
+  CHECK_EQ(pipe(out), 0);
+  pid = fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    close(0); dup(in[0]);                    // stdin  <- in
+    close(1); dup(out[1]);                   // stdout -> out
+    close(in[0]); close(in[1]); close(out[0]); close(out[1]); close(s);
+    exec("nc", argv);
+    exit(99);
+  }
+  close(in[0]); close(out[1]);
+
+  // stdin -> datagram
+  CHECK_EQ(write(in[1], "hello\n", 6), 6);
+  memset(rbuf, 0, 16);
+  CHECK_EQ(recvfrom(s, rbuf, sizeof(rbuf), 0, &port), 6);
+  CHECK(memcmp(rbuf, "hello\n", 6) == 0);
+  CHECK(port > 0);
+
+  // datagram -> stdout (con cua nc dung socket ke thua)
+  CHECK_EQ(sendto(s, "world\n", 6, MYIP, port), 6);
+  memset(rbuf, 0, 16);
+  while (got < 6 && (n = read(out[0], rbuf + got, 6 - got)) > 0)
+    got += n;
+  CHECK_EQ(got, 6);
+  CHECK(memcmp(rbuf, "world\n", 6) == 0);
+
+  // EOF tren stdin -> nc kill con, wait, thoat 0
+  close(in[1]);
+  CHECK_EQ(wait(&st), pid);
+  CHECK_EQ(st, 0);
+  CHECK_EQ(read(out[0], rbuf, 1), 0);        // khong con ai giu dau ghi stdout
+  close(out[0]); close(s);
+  return 0;
+}
+#endif
+
 static struct test tests[] = {
   { "e1000_init",      test_e1000_init },
   { "arp_request_tx",  test_arp_request_tx },
@@ -416,6 +481,7 @@ static struct test tests[] = {
     { "recvfrom_bad_args",     test_recvfrom_bad_args },
     { "close_frees_queue",     test_close_frees_queue },
     { "fork_udp_echo",         test_fork_udp_echo },
+    { "nc_loopback",           test_nc_loopback },
     { "ping_gateway",          test_ping_gateway },
     { "ping_timeout",          test_ping_timeout },
     { "ping_bad_args",         test_ping_bad_args },

@@ -171,6 +171,7 @@ UPROGS=\
 	$U/_nettests\
 	$U/_udp_echo\
 	$U/_ping\
+	$U/_nc\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
