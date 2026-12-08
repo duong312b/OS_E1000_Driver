@@ -169,6 +169,7 @@ UPROGS=\
 	$U/_rx_test\
 	$U/_rx_poll\
 	$U/_nettests\
+	$U/_netstat\
 	$U/_udp_echo\
 	$U/_ping\
 

@@ -478,6 +478,7 @@ sys_netinfo(void)
   st.rx_arp = week2_rx_arp;
   st.rx_ip = week2_rx_ip;
   st.rx_drop = week2_rx_drop;
+  st.rx_overrun = e1000_get_rx_overruns();
   st.tx_frames = week4_tx_frames;
   st.tx_err = week4_tx_err;
   st.udp_rx = udp_rx_cnt;

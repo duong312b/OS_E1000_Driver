@@ -464,3 +464,9 @@ e1000_print_stats(void)
            __sync_fetch_and_add(&rx_overruns, 0),
            __sync_fetch_and_add(&irq_count, 0));
 }
+
+uint32
+e1000_get_rx_overruns(void)
+{
+    return __sync_fetch_and_add(&rx_overruns, 0);
+}

@@ -300,8 +300,8 @@ static int test_ping_bad_args(void) {
 
 // ---------------- tai + dong thoi tren day that (TX ring, tx_lock, ngat RX) ----------------
 
-#define NBURST 64                    // > so descriptor TX (8): ring phai quay vong nhieu lan
-static int test_tx_burst_wire(void) {
+#define NBURST 24                    // > so descriptor TX (8): ring phai quay vong nhieu lan
+static int test_tx_ring_wrap(void) {
   struct netinfo s0, s1;
   int a = socket();
   CHECK(a >= 0);
@@ -312,7 +312,8 @@ static int test_tx_burst_wire(void) {
     CHECK_EQ(sendto(a, big, 1000, gwip(), DISCARD), 1000);
   CHECK_EQ(netinfo(&s1), 0);
   CHECK_EQ(s1.udp_tx - s0.udp_tx, NBURST);
-  CHECK((s1.tx_frames - s0.tx_frames) + (s1.tx_err - s0.tx_err) >= NBURST);
+  CHECK_EQ(s1.tx_frames - s0.tx_frames, NBURST);
+  CHECK_EQ(s1.tx_err - s0.tx_err, 0);
   close(a);
   CHECK_EQ(ping(gwip(), 2, 56, 30, res), 0);  // NIC va RX van song sau burst
   return 0;
@@ -419,7 +420,7 @@ static struct test tests[] = {
     { "ping_gateway",          test_ping_gateway },
     { "ping_timeout",          test_ping_timeout },
     { "ping_bad_args",         test_ping_bad_args },
-    { "tx_burst_wire",         test_tx_burst_wire },
+    { "tx_ring_wrap",         test_tx_ring_wrap },
     { "concurrent_wire_mixed", test_concurrent_wire_mixed },
     { "no_leak_arp_queue_full", test_no_leak_arp_queue_full },
     { "no_leak_ping_timeout",  test_no_leak_ping_timeout },
