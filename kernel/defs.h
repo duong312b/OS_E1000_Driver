@@ -200,3 +200,4 @@ int week3_arp_send(uint32 ip, uint8 *frame, int len);
 #define NELEM(x) (sizeof(x) / sizeof((x)[0]))
 
 int e1000_poll_rx(void);
+uint32 e1000_get_rx_overruns(void);

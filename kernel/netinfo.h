@@ -10,6 +10,7 @@ struct netinfo {
     uint32 rx_arp; // so luong goi tin arp da nhan thanh cong
     uint32 rx_ip; // so luong goi tin ip da nhan thanh cong
     uint32 rx_drop; // so goi tin nhan duoc nhung bi drop
+    uint32 rx_overrun; // so lan RX ring bi tran
     uint32 tx_frames; // so Ethernet frame da duoc truyen
     uint32 tx_err; // so Ehternet frame bi loi khi truyen
 

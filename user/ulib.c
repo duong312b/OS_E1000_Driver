@@ -160,3 +160,35 @@ sbrklazy(int n)
 {
   return sys_sbrk(n, SBRK_LAZY);
 }
+
+// parseip: "a.b.c.d" -> IPv4 host order. 0 if OK, -1 if malformed
+// (each part 1-3 digits, 0..255, exactly 4 parts, nothing after).
+int
+parseip(const char *s, uint *out)
+{
+  uint v = 0;
+  int part, n, i;
+
+  for (i = 0; i < 4; i++) {
+    if (*s < '0' || *s > '9')
+      return -1;
+    part = 0;
+    n = 0;
+    while (*s >= '0' && *s <= '9') {
+      part = part * 10 + (*s - '0');
+      if (part > 255 || ++n > 3)
+        return -1;
+      s++;
+    }
+    v = (v << 8) | part;
+    if (i < 3) {
+      if (*s != '.')
+        return -1;
+      s++;
+    }
+  }
+  if (*s != 0)
+    return -1;
+  *out = v;
+  return 0;
+}

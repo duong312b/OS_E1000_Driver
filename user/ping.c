@@ -10,36 +10,6 @@
 #define MAX_TIMEOUT_TICKS 600 // kernel limit (sys_ping rejects larger values)
 #define INTERVAL_TICKS 10     // 1 s between probes
 
-static int
-parse_ip(char *s, uint *out)
-{
-  uint v = 0;
-  int part, n, i;
-
-  for (i = 0; i < 4; i++) {
-    if (*s < '0' || *s > '9')
-      return -1;
-    part = 0;
-    n = 0;
-    while (*s >= '0' && *s <= '9') {
-      part = part * 10 + (*s - '0');
-      if (part > 255 || ++n > 3)
-        return -1;
-      s++;
-    }
-    v = (v << 8) | part;
-    if (i < 3) {
-      if (*s != '.')
-        return -1;
-      s++;
-    }
-  }
-  if (*s != 0)
-    return -1;
-  *out = v;
-  return 0;
-}
-
 // Prints microseconds as milliseconds with 3 decimals (xv6 printf has no %f / width).
 static void
 print_ms(uint64 us)
@@ -75,7 +45,7 @@ main(int argc, char *argv[])
   int sent = 0, recvd = 0, errs = 0;
   uint64 sum = 0, sumsq = 0, min = ~0ULL, max = 0, avg, var;
 
-  if (argc < 2 || parse_ip(argv[1], &dst) < 0) {
+  if (argc < 2 || parseip(argv[1], &dst) < 0) {
     fprintf(2, "usage: ping a.b.c.d [count] [data_bytes] [timeout_ticks]\n");
     exit(1);
   }

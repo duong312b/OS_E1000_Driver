@@ -1,6 +1,6 @@
 CC ?= gcc
 CFLAGS = -Wall -Wextra -Werror -O1 -I../../kernel -I.
-TESTS = test_net_headers week3_arp_test week3_arp_ownership_test week4_ip_test week4_udp_test
+TESTS = test_net_headers week3_arp_test week3_arp_ownership_test week4_ip_test week4_udp_test test_dns
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t =="; ./$$t || exit 1; done
@@ -23,7 +23,7 @@ week4_ip_test: week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c ../../
 week4_udp_test: week4_udp_test.c ../../kernel/net.c ../../kernel/udp.c ../../kernel/week4_ip.c ../../kernel/net.h ../../kernel/week4_ip.h
 	$(CC) $(CFLAGS) -o $@ week4_udp_test.c ../../kernel/net.c ../../kernel/udp.c ../../kernel/week4_ip.c
 
-# --- week 5 (role B) additions: nothing above this line was changed ---------------------------
+# --- week 5 additions: nothing above this line was changed ---------------------------
 # Same unit tests under AddressSanitizer + UBSan (catches out-of-bounds reads in the parsers).
 week4_ip_asan: week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c ../../kernel/net.h ../../kernel/week4_ip.h
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ week4_ip_test.c ../../kernel/net.c ../../kernel/week4_ip.c
@@ -34,6 +34,8 @@ week3_arp_asan: week3_arp_test.c week3_arp_ownership_test.c ../../kernel/net.c .
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o $@ week3_arp_test.c ../../kernel/net.c ../../kernel/week3_arp.c
 	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -fno-sanitize-recover=all -o week3_arp_ownership_asan week3_arp_ownership_test.c ../../kernel/net.c ../../kernel/week3_arp.c
 	./$@ | tail -1 && ./week3_arp_ownership_asan
+test_dns: test_dns.c ../../user/dns.c ../../user/dns.h
+	$(CC) -Wall -Werror -g -fsanitize=address,undefined -I../../user -o $@ test_dns.c ../../user/dns.c
 
 # Live ARP tests on tap0 (root, xv6 running with NET=tap). tap-arp-retry: then type in xv6: ping 192.168.100.77 1 56 40
 tap-arp:
